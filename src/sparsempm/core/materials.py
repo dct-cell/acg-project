@@ -4,6 +4,12 @@ All constitutive models return the Kirchhoff stress tensor tau = P * F^T
 (such that MLS-MPM affine stress contribution is -dt * 4 * inv_dx^2 * vol0 * tau)
 and update plastic state (F, Jp) where applicable.
 
+Convention note on Warp's ``wp.svd3``:
+    Warp computes the signed SVD where ``det(U) = det(V) = +1`` are guaranteed
+    proper rotations and ``sig[2]`` carries the sign of ``det(F)`` (so ``sig[2] < 0``
+    under element inversion). Every constitutive model below accounts for this
+    signed convention explicitly.
+
 References:
 - Fluid: Weakly-compressible Tait-Murnaghan EOS + Newtonian shear viscosity.
 - Elastic Jelly: Fixed Corotated Hyperelasticity (Stomakhin et al. 2012).
@@ -41,27 +47,19 @@ def compute_kirchhoff_jelly(
     mu: float,
     lam: float,
 ) -> wp.mat33:
-    """Fixed Corotated Neo-Hookean Kirchhoff stress using 3x3 SVD."""
+    """Fixed Corotated Neo-Hookean Kirchhoff stress using Warp's signed 3x3 SVD."""
     U = wp.mat33(0.0)
     sig = wp.vec3(0.0)
     V = wp.mat33(0.0)
     wp.svd3(F, U, sig, V)
 
-    # Guard against extreme inversion during violent impacts
-    s0 = wp.clamp(sig[0], 0.25, 4.0)
-    s1 = wp.clamp(sig[1], 0.25, 4.0)
-    s2 = wp.clamp(sig[2], 0.25, 4.0)
-    J = s0 * s1 * s2
-
-    # Ensure proper rotation matrix R = U * V^T with det(R) = +1
+    # Warp guarantees det(U) = det(V) = +1, so R = U * V^T is always a proper rotation
     R = U * wp.transpose(V)
-    if wp.determinant(R) < 0.0:
-        U_fix = wp.mat33(
-            U[0, 0], U[0, 1], -U[0, 2],
-            U[1, 0], U[1, 1], -U[1, 2],
-            U[2, 0], U[2, 1], -U[2, 2],
-        )
-        R = U_fix * wp.transpose(V)
+
+    # Signed determinant preserves inversion sign; clamp lower bound so strongly
+    # compressed/inverted elements generate restoring outward pressure (J - 1 < 0)
+    J_signed = sig[0] * sig[1] * sig[2]
+    J = wp.clamp(J_signed, 0.15, 5.0)
 
     eye = wp.identity(n=3, dtype=float)
     # tau = 2*mu*(F - R)*F^T + lam*(J - 1)*J*I
@@ -78,15 +76,17 @@ def compute_kirchhoff_snow(
     theta_s: float,
     hardening: float,
 ):
-    """Stomakhin et al. (SIGGRAPH 2013) elastoplastic snow."""
+    """Stomakhin et al. (SIGGRAPH 2013) elastoplastic snow with signed-SVD inversion safety."""
     U = wp.mat33(0.0)
     sig = wp.vec3(0.0)
     V = wp.mat33(0.0)
     wp.svd3(F_in, U, sig, V)
 
-    s0_old = wp.max(sig[0], 1.0e-4)
-    s1_old = wp.max(sig[1], 1.0e-4)
-    s2_old = wp.max(sig[2], 1.0e-4)
+    # Use |sig| before clamping so mild inversion (sig[2] < 0) does not crush Jp to 0.1
+    # and trigger a 148x hardening explosion.
+    s0_old = wp.max(wp.abs(sig[0]), 1.0e-3)
+    s1_old = wp.max(wp.abs(sig[1]), 1.0e-3)
+    s2_old = wp.max(wp.abs(sig[2]), 1.0e-3)
 
     lo = 1.0 - theta_c
     hi = 1.0 + theta_s
@@ -94,7 +94,6 @@ def compute_kirchhoff_snow(
     s1 = wp.clamp(s1_old, lo, hi)
     s2 = wp.clamp(s2_old, lo, hi)
 
-    # Plastic determinant accumulates clipped ratio
     Jp_new = wp.clamp(Jp_in * (s0_old * s1_old * s2_old) / (s0 * s1 * s2), 0.1, 20.0)
     h = wp.exp(wp.clamp(hardening * (1.0 - Jp_new), -5.0, 5.0))
     mu = mu0 * h
@@ -121,15 +120,16 @@ def compute_kirchhoff_sand(
     lam: float,
     alpha: float,
 ):
-    """Klár et al. (SIGGRAPH 2016) Drucker-Prager granular sand."""
+    """Klár et al. (SIGGRAPH 2016) Drucker-Prager granular sand with signed-SVD safety."""
     U = wp.mat33(0.0)
     sig = wp.vec3(0.0)
     V = wp.mat33(0.0)
     wp.svd3(F_in, U, sig, V)
 
-    e0 = wp.log(wp.clamp(sig[0], 1.0e-4, 10.0))
-    e1 = wp.log(wp.clamp(sig[1], 1.0e-4, 10.0))
-    e2 = wp.log(wp.clamp(sig[2], 1.0e-4, 10.0))
+    # Guard against negative sig[2] under inversion so log(|sig|) avoids -9.2 stress spikes
+    e0 = wp.log(wp.clamp(wp.abs(sig[0]), 1.0e-3, 10.0))
+    e1 = wp.log(wp.clamp(wp.abs(sig[1]), 1.0e-3, 10.0))
+    e2 = wp.log(wp.clamp(wp.abs(sig[2]), 1.0e-3, 10.0))
     tr_e = e0 + e1 + e2
 
     if tr_e >= 0.0:

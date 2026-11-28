@@ -41,7 +41,6 @@ class SolverConfig:
     num_frames: int = 90
     cfl_max: float = 0.4
     fluid_eos_gamma: float = 7.0
-    fluid_viscosity: float = 0.05
     damping: float = 0.0
 
 
@@ -148,7 +147,6 @@ def load_scene_config(path: str | Path) -> SceneConfig:
         num_frames=int(sol_raw.get("num_frames", 90)),
         cfl_max=float(sol_raw.get("cfl_max", 0.4)),
         fluid_eos_gamma=float(sol_raw.get("fluid_eos_gamma", 7.0)),
-        fluid_viscosity=float(sol_raw.get("fluid_viscosity", 0.05)),
         damping=float(sol_raw.get("damping", 0.0)),
     )
 
