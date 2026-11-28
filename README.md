@@ -34,7 +34,7 @@ bash scripts/download_assets.sh
 ### 2. Run Simulation
 
 ```bash
-# Fast local preview on Apple Silicon CPU
+# Fast local preview on Apple Silicon (Warp single-thread CPU)
 uv run python scripts/run_sim.py --config configs/midterm_preview_fast.yaml --device cpu
 
 # Full high-resolution run on NVIDIA A100

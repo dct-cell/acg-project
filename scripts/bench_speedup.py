@@ -80,12 +80,12 @@ def plot_results(records: List[Dict[str, float]], out_png: Path) -> None:
         sub = sorted([r for r in records if r["device"] == dev], key=lambda d: d["n_particles"])
         xs = [r["n_particles"] / 1e3 for r in sub]
         ys = [r["total_ms"] for r in sub]
-        label = "Warp Multi-Core CPU" if dev == "cpu" else f"Warp GPU ({dev})"
+        label = "Warp CPU (Single-Thread)" if dev == "cpu" else f"Warp GPU ({dev})"
         ax.plot(xs, ys, marker=markers.get(dev, "o"), linewidth=2.0, markersize=6, color=palette.get(dev, None), label=label)
 
     ax.set_xlabel("Active Particles (×1,000)", fontsize=10)
     ax.set_ylabel("Substep Wall Time (ms, log scale)", fontsize=10)
-    ax.set_title("MLS-MPM Substep Scaling: Multi-Core CPU vs. GPU", fontsize=11, fontweight="bold")
+    ax.set_title("MLS-MPM Substep Scaling: Warp CPU (Single-Thread) vs. GPU", fontsize=11, fontweight="bold")
     ax.set_yscale("log")
     ax.grid(True, which="both", linestyle="--", alpha=0.35)
     ax.legend(frameon=True, fontsize=9)
