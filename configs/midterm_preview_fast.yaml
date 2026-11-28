@@ -1,0 +1,91 @@
+name: midterm_preview_fast
+output_dir: outputs/midterm_preview_fast
+
+domain:
+  bounds_min: [0.0, 0.0, 0.0]
+  bounds_max: [1.0, 0.6, 0.78]
+  grid_res_x: 56
+  gravity: [0.0, 0.0, -9.81]
+  boundary_padding: 3
+  boundary_friction: 0.04
+
+solver:
+  kind: dense
+  dt: 1.6e-4
+  frame_dt: 0.0333333333
+  num_frames: 24
+  fluid_eos_gamma: 7.0
+  damping: 0.0
+
+objects:
+  - name: water_pool
+    shape: box
+    center: [0.50, 0.30, 0.15]
+    size: [0.88, 0.48, 0.19]
+    particles_per_cell: 8
+    material:
+      kind: fluid
+      density: 1000.0
+      bulk_modulus: 1.2e5
+      viscosity: 0.002
+      color: [0.10, 0.62, 0.88]
+
+  - name: jelly_bunny
+    shape: mesh
+    mesh_path: assets/meshes/stanford-bunny.obj
+    center: [0.37, 0.30, 0.48]
+    scale: 0.28
+    rotation_deg: [90.0, 0.0, -32.0]
+    velocity: [0.22, 0.0, -1.15]
+    particles_per_cell: 8
+    embed_surface: true
+    spawn_frame: 0
+    material:
+      kind: jelly
+      density: 820.0
+      youngs_modulus: 5.5e4
+      poissons_ratio: 0.35
+      color: [0.92, 0.22, 0.12]
+
+  - name: jelly_spot
+    shape: mesh
+    mesh_path: assets/meshes/spot.obj
+    center: [0.68, 0.31, 0.54]
+    scale: 0.24
+    rotation_deg: [90.0, 0.0, 145.0]
+    velocity: [-0.28, 0.0, -1.05]
+    particles_per_cell: 8
+    embed_surface: true
+    spawn_frame: 7
+    material:
+      kind: jelly
+      density: 840.0
+      youngs_modulus: 6.0e4
+      poissons_ratio: 0.35
+      color: [0.06, 0.68, 0.44]
+
+reconstruct:
+  particle_radius_factor: 0.58
+  smoothing_length: 2.35
+  cube_size: 0.62
+  iso_threshold: 0.60
+  mesh_smoothing_iters: 6
+  normals_smoothing_iters: 4
+  whitewater_speed_threshold: 1.35
+  whitewater_height_bonus: 0.035
+
+render:
+  hdri: assets/hdri/studio_small_09_2k.hdr
+  hdri_strength: 1.15
+  hdri_rotation_deg: 40.0
+  resolution_x: 1280
+  resolution_y: 720
+  samples: 64
+  fps: 30
+  camera_location: [1.62, -1.20, 0.88]
+  camera_look_at: [0.50, 0.30, 0.27]
+  lens_mm: 52.0
+  dof_fstop: 6.4
+  tank_glass: true
+  water_absorption_color: [0.48, 0.88, 0.96]
+  water_absorption_density: 4.2
