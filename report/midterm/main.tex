@@ -19,10 +19,10 @@
 
 \title{SparseMPM: A GPU-Accelerated Multi-Material MLS-MPM Physics Simulation and Photorealistic Rendering Framework}
 
-% TODO: Replace with your real name & student ID before final submission on Dec. 2
+% TODO: Replace with your real name (and student ID if required) before submitting
 \author{Dct Strange}
 \affiliation{%
-  \institution{Advanced Computer Graphics 2026 (Individual Project)}
+  \institution{Advanced Computer Graphics 2026 --- Individual Project}
   \city{Beijing}
   \country{China}
 }
@@ -31,7 +31,7 @@
   \centering
   \begin{subfigure}[b]{0.325\textwidth}
     \includegraphics[width=\textwidth]{figs/teaser_t1.png}
-    \caption{$t = 0.20\,$s (impact \& crown splash)}
+    \caption{$t = 0.20\,$s (impact \& splash)}
   \end{subfigure}\hfill
   \begin{subfigure}[b]{0.325\textwidth}
     \includegraphics[width=\textwidth]{figs/teaser_t2.png}
@@ -39,56 +39,56 @@
   \end{subfigure}\hfill
   \begin{subfigure}[b]{0.325\textwidth}
     \includegraphics[width=\textwidth]{figs/teaser_t3.png}
-    \caption{$t = 0.53\,$s (buoyant rebound \& coupling)}
+    \caption{$t = 0.53\,$s (buoyant rebound)}
   \end{subfigure}
-  \caption{Preliminary multi-material MLS-MPM simulation rendered with our headless Blender 4.2 Cycles studio pipeline (preview grid $56\times 34\times 44$, 121k particles; full 4$\times$A100 high-resolution runs pending). Coral Stanford Bunny and jade Spot (hyperelastic jelly) interact bidirectionally with refractive weakly-compressible water via shared grid momentum transfer and $k$-NN affine embedded surface advection.}
+  \caption{Preliminary multi-material MLS-MPM simulation rendered with our headless Blender 4.2 Cycles studio pipeline ($56\times 34\times 44$ preview grid, 121k particles). Hyperelastic coral Stanford Bunny and jade Spot interact bidirectionally with refractive water via shared grid momentum transfer and $k$-NN affine surface deformation.}
   \label{fig:teaser}
 \end{teaserfigure}
 
 \begin{document}
 \maketitle
 
-\section{Project Topic and Goals}
+\section{Project Topic, Goal, and Planned Components}
 \label{sec:goal}
-I select \textbf{Topic 3: Physical Simulation} as an individual project. The goal is to design and implement \textsc{SparseMPM}, a modular, GPU-accelerated multi-material continuum and rigid-body simulator written from scratch in NVIDIA Warp, paired with a cinema-grade Blender Cycles rendering pipeline and an interactive 3D live viewer.
+I pursue \textbf{Topic 3: Physical Simulation} as an individual project (no teammate). My goal is to build \textsc{SparseMPM}, a clean, GPU-accelerated multi-material continuum and rigid-body simulation framework written from scratch in NVIDIA Warp, paired with an automated photorealistic Blender Cycles pipeline and a real-time interactive viewer.
 
-Beyond the mandatory core requirements (10\,pts), I target the following optional components to achieve full oral credit and strong presentation quality:
+The technical components planned for the complete system are:
 \begin{itemize}
-  \item \textbf{Physical Interaction (up to 13\,pts):} Unified fluid, hyperelastic jelly, elastoplastic snow/sand, and dynamic rigid bodies with two-way momentum and torque exchange.
-  \item \textbf{Complex Geometry (up to 3\,pts):} Arbitrary triangle meshes sampled via generalized winding-number SDF queries, paired with $k$-NN affine embedded surface deformation.
-  \item \textbf{Algorithmic \& Parallel Acceleration (up to 5+3\,pts):} Dynamic $4\times 4\times 4$ sparse active-block grid, 3D Morton-code particle sorting for coalesced P2G access, and multi-tier speedup ablations (single-thread CPU vs.\ dense GPU vs.\ sparse Morton-sorted GPU on NVIDIA A100).
-  \item \textbf{Control \& Real-Time Interaction (up to 5+3+3\,pts):} Declarative YAML scene specification, timed spawning events, and a live interactive 3D browser viewer (\texttt{viser}).
-  \item \textbf{Industrial Rendering Quality (up to 6\,pts):} Automated Cycles path tracing (AgX tone mapping, nested-dielectric water refraction with volumetric absorption, Random Walk SSS jelly shaders, and 4$\times$A100 parallel rendering).
+  \item \textbf{Multi-Material Two-Way Interaction:} Unified simulation of fluid, hyperelastic jelly, elastoplastic snow/sand, and dynamic rigid bodies with bidirectional momentum and torque coupling.
+  \item \textbf{Complex Geometry:} Arbitrary triangle meshes sampled via generalized winding-number SDF queries, paired with $k$-NN affine embedded surface deformation for smooth deformable boundaries.
+  \item \textbf{Algorithmic \& GPU Acceleration:} Dynamic $4\times 4\times 4$ sparse active-block grid and 3D Morton-code particle sorting on NVIDIA A100, evaluated via runtime and memory scaling benchmarks against CPU and dense GPU baselines.
+  \item \textbf{Scene Control \& Interactive Viewer:} Declarative YAML scene specification, timed object spawning, and an interactive browser viewer (\texttt{viser}) with live perturbation controls.
+  \item \textbf{Photorealistic Rendering:} Automated Blender Cycles studio pipeline featuring AgX color management, nested-dielectric refractive water with volumetric absorption, Random Walk SSS solids, and multi-GPU parallel frame rendering.
 \end{itemize}
 
-\section{Completed Components and Methods}
+\section{Completed Components and Preliminary Results}
 \label{sec:completed}
 
-\paragraph{Modular Five-Layer Architecture.}
-The repository (\url{https://github.com/dct-cell/acg-project}) cleanly separates: (1) declarative YAML scene configs, (2) Warp physics kernels and Structure-of-Arrays (SoA) state containers, (3) mesh SDF sampling and embedded surface binding, (4) a binary \texttt{manifest.json + .npz} frame cache contract, and (5) decoupled surface reconstruction, live viewer, and multi-GPU Cycles scripts.
+\paragraph{Modular Architecture.}
+The codebase (\url{https://github.com/dct-cell/acg-project}) decouples scene setup, physics, geometry, binary caching (\texttt{manifest.json} + compressed \texttt{.npz}), surface meshing, live viewing, and rendering so simulation outputs can be re-lit or re-rendered without re-running physics.
 
-\paragraph{Multi-Material MLS-MPM Core.}
-I implemented a 3D Moving Least Squares Material Point Method (MLS-MPM)~\citep{hu2018mls} from scratch in NVIDIA Warp using quadratic B-spline weights $w_{ip}$ and SI physical units. Each substep executes P2G, Grid momentum update with Coulomb-friction boundaries, and G2P affine velocity transfer:
+\paragraph{Multi-Material MLS-MPM Solver.}
+I implemented a 3D Moving Least Squares Material Point Method (MLS-MPM)~\citep{hu2018mls} from scratch in NVIDIA Warp with quadratic B-spline weights $w_{ip}$ and SI physical units. Each substep performs P2G, grid momentum integration with Coulomb-friction walls, and G2P affine velocity transfer:
 \begin{align}
   \mathbf{A}_p &= -\frac{4 \Delta t}{\Delta x^2} V_p^0 \boldsymbol{\tau}_p + m_p \mathbf{C}_p, \nonumber \\
   \mathbf{p}_i^{n+1} &= \sum_p w_{ip}\!\left(m_p \mathbf{v}_p^n + \mathbf{A}_p (\mathbf{x}_i - \mathbf{x}_p^n)\right).
   \label{eq:p2g}
 \end{align}
-Four constitutive models are implemented as Warp device functions with explicit handling of Warp's signed $3\times 3$ SVD ($\det\mathbf{U}=\det\mathbf{V}=+1$, signed $\sigma_2$ under inversion):
-(i) \emph{Fluid} via Tait--Murnaghan EOS $p = K(J^{-\gamma}-1)$ with shear viscosity;
-(ii) \emph{Elastic jelly} via Fixed Corotated hyperelasticity ($\boldsymbol{\tau} = 2\mu(\mathbf{F}-\mathbf{R})\mathbf{F}^\top + \lambda(J-1)J\mathbf{I}$);
-(iii) \emph{Snow} via singular-value clamping $[\theta_c,\theta_s]$ with hardening~\citep{stomakhin2013snow}; and
-(iv) \emph{Sand} via Drucker--Prager yield-surface projection~\citep{klar2016sand}.
+Four constitutive models are implemented as Warp device functions with explicit inversion safety under Warp's signed $3\times 3$ SVD ($\det\mathbf{U}=\det\mathbf{V}=+1$, signed $\sigma_2$):
+(i) weakly-compressible \emph{fluid} via Tait--Murnaghan EOS $p = K(J^{-\gamma}-1)$ with shear viscosity;
+(ii) \emph{jelly} via Fixed Corotated hyperelasticity ($\boldsymbol{\tau} = 2\mu(\mathbf{F}-\mathbf{R})\mathbf{F}^\top + \lambda(J-1)J\mathbf{I}$);
+(iii) \emph{snow} via singular-value clamping $[\theta_c,\theta_s]$ with hardening~\citep{stomakhin2013snow}; and
+(iv) \emph{sand} via Drucker--Prager yield-surface projection~\citep{klar2016sand}.
 
-\paragraph{Complex Mesh Sampling \& $k$-NN Embedded Surface Deformation.}
-Interior particles of arbitrary meshes (including non-watertight assets such as Stanford Bunny) are sampled in parallel via Warp's generalized winding-number SDF query. To preserve razor-sharp thin features (e.g., Spot's horns and Bunny's ears) without blobby particle meshing or grid-air stretching, each high-resolution surface vertex $\mathbf{v}_i^0$ binds at $t=0$ to its $K=8$ nearest interior particles of the same object with Gaussian weights $\alpha_{ik}$ and deforms via
+\paragraph{Mesh Sampling \& $k$-NN Embedded Surface Binding.}
+Complex meshes (including non-watertight assets such as Stanford Bunny) are populated via Warp's generalized winding-number query. To keep thin features (e.g., Spot's horns and Bunny's ears) smooth without particle blobbiness or empty-grid stretching, each high-resolution surface vertex $\mathbf{v}_i^0$ binds at $t=0$ to its $K=8$ nearest interior particles of the same object with Gaussian weights $\alpha_{ik}$ and deforms via
 \begin{equation}
   \mathbf{v}_i(t) = \sum_{k=1}^{K} \alpha_{ik}\!\left(\mathbf{x}_{p_{ik}}(t) + \mathbf{F}_{p_{ik}}(t)\left(\mathbf{v}_i^0 - \mathbf{x}_{p_{ik}}^0\right)\right).
   \label{eq:embed}
 \end{equation}
 
-\paragraph{Surface Meshing, Cycles Rendering, and Preliminary Results.}
-Fluid particles are meshed in memory via \texttt{pysplashsurf} with barnacle decimation and Laplacian smoothing. To eliminate grazing total internal reflection (TIR) at water--glass boundaries, the optical glass walls use a nested-dielectric overlap with the reconstructed fluid mesh. Figure~\ref{fig:teaser} shows our preliminary fluid--jelly sequence, and Figure~\ref{fig:compare} contrasts raw simulation particles against our Cycles studio output. On Apple M4 Pro (Warp single-thread CPU), the 121k-particle dense solver runs at $18.6\,$ms/substep; full A100 CUDA scaling benchmarks are automated via \texttt{bench\_speedup.py} and will populate our speedup evaluation prior to final submission.
+\paragraph{Meshing, Rendering, and Preliminary Results.}
+Fluid particles are meshed in memory into watertight manifolds via \texttt{pysplashsurf} with Laplacian smoothing. In Blender 4.2 Cycles, the optical glass walls use a nested-dielectric overlap with the fluid mesh to eliminate grazing total internal reflection artifacts at tank boundaries. Figures~\ref{fig:teaser} and~\ref{fig:compare} show our preliminary two-way fluid--jelly splash sequence and raw-particle comparison; on Apple M4 Pro (Warp single-thread CPU), the 121k-particle dense solver runs at $18.6\,$ms/substep, and high-resolution A100 runs and scaling curves are currently in progress via \texttt{bench\_speedup.py}.
 
 \begin{figure}[t]
   \centering
@@ -100,43 +100,42 @@ Fluid particles are meshed in memory via \texttt{pysplashsurf} with barnacle dec
     \includegraphics[width=\textwidth]{figs/teaser_t2.png}
     \caption{Cycles studio render}
   \end{subfigure}
-  \caption{Comparison at $t=0.40\,$s between raw simulation particles (121k) and our automated Blender 4.2 Cycles studio rendering pipeline.}
+  \caption{Comparison at $t=0.40\,$s between raw simulation particles (121k) and our automated Blender 4.2 Cycles studio output.}
   \label{fig:compare}
 \end{figure}
 
-\section{Plan for Remaining Components}
+\section{Plan for Remaining Technical Components}
 \label{sec:plan}
 \begin{enumerate}
-  \item \textbf{Two-Way Rigid-Body SDF Coupling \& CFL Stepping (Week 1):} Multi-body rigid dynamics (unit quaternions, exact mesh inertia tensors, precomputed local 3D SDFs) with separable contact impulses and Newton's third-law force/torque feedback against fluid, jelly, snow, and sand, plus automatic CFL-adaptive $\Delta t$.
-  \item \textbf{Sparse Block Grid \& Morton Reordering (Week 2):} Dynamic $4\times 4\times 4$ active-block grid and periodic 30-bit 3D Morton-code GPU particle sorting to cut memory and P2G atomic contention at $192^3$--$256^3$ resolutions, validated via multi-tier A100 speedup and memory ablations ($50\text{k}$--$2\text{M}$ particles) against single-thread and multi-threaded CPU baselines.
-  \item \textbf{Interactive Demo, Whitewater \& Hero Videos (Week 3):} Extend the \texttt{viser} live viewer with interactive impulse/spawning controls plus offline precomputed playback fallback; implement advected diffuse spray/foam particles; render 1080p hero sequences across 4$\times$A100.
+  \item \textbf{Two-Way Rigid-Body SDF Coupling \& Adaptive CFL:} Implement multi-body rigid dynamics using unit quaternions, precomputed mesh inertia tensors, and local 3D SDFs. On grid contact, separable boundary impulses will update fluid/solid grid velocities while accumulating equal-and-opposite forces and torques on the rigid body, alongside automatic CFL time-stepping $\Delta t \le c_{\text{CFL}}\Delta x / (c_s + v_{\max})$.
+  \item \textbf{Sparse Block Grid \& Morton Particle Reordering:} Replace dense $O(N^3)$ grid storage with a $4\times 4\times 4$ dynamic active-block structure and periodic 30-bit 3D Morton-code GPU sorting to reduce memory footprint and P2G atomic contention at $192^3$--$256^3$ resolutions, benchmarked against single-thread CPU, multi-threaded CPU, and dense GPU baselines across $50\text{k}$--$2\text{M}$ particles.
+  \item \textbf{Interactive Demo, Diffuse Foam \& Hero Renders:} Add interactive impulse/spawning controls and precomputed offline playback fallback to the \texttt{viser} viewer; implement advected diffuse spray/foam particles; render final multi-material 1080p hero videos across multi-GPU NVIDIA A100 nodes.
 \end{enumerate}
 
 \section{Project Schedule}
 \label{sec:schedule}
-Table~\ref{tab:schedule} outlines the weekly implementation, benchmarking, rendering, and reporting milestones through final submission.
+Table~\ref{tab:schedule} details my engineering schedule and technical milestones across the project.
 
 \begin{table}[t]
   \centering
   \small
   \setlength{\tabcolsep}{4pt}
-  \caption{Project schedule from Midterm through final code submission.}
+  \caption{Technical development schedule for \textsc{SparseMPM}.}
   \label{tab:schedule}
-  \begin{tabular}{@{}lp{0.65\columnwidth}@{}}
+  \begin{tabular}{@{}llp{0.56\columnwidth}@{}}
     \toprule
-    \textbf{Dates} & \textbf{Milestones \& Deliverables} \\
+    \textbf{Dates} & \textbf{Status} & \textbf{Technical Milestones} \\
     \midrule
-    Nov 29--Dec 2  & Architecture, dense MLS-MPM, Cycles pipeline, Midterm PDF \\
-    Dec 3--Dec 9   & Snow/sand demos, CFL stepping, two-way rigid SDF coupling \\
-    Dec 10--Dec 15 & $4\times 4\times 4$ sparse grid, Morton sort, A100 benchmarks \\
-    Dec 16--Dec 21 & Live \texttt{viser} demo, advected foam, 4$\times$A100 hero videos \\
-    Week 15        & Final Individual Oral Report (5\,min + 3\,min Q\&A) \\
-    Dec 30         & In-Class Spotlight Presentation (if selected) \\
-    Dec 31--Jan 13 & Code verification polish, Final Report ($\ge 3$\,pp.) \\
+    Nov 29--Dec 2  & Done    & Modular architecture, dense MLS-MPM (4 materials), winding-number sampling, $k$-NN surface binding, Cycles studio pipeline \\
+    Dec 3--Dec 7   & Planned & Snow/sand scenes, CFL adaptive $\Delta t$, two-way rigid-body SDF coupling (quaternions + inertia tensors) \\
+    Dec 8--Dec 13  & Planned & $4\times 4\times 4$ dynamic sparse block grid, 30-bit Morton GPU sorting, CPU/dense/sparse runtime \& memory benchmarks \\
+    Dec 14--Dec 18 & Planned & Advected whitewater foam/spray, interactive \texttt{viser} controls + offline playback, 1080p multi-GPU hero renders \\
+    Dec 19--Dec 21 & Planned & Multi-scene stress testing, visual breakdown video compositing, live demo verification \\
     \bottomrule
   \end{tabular}
 \end{table}
 
+\newpage
 \section{External Tools and Assets}
 All core simulation kernels, constitutive models, surface binding, sparse grids, and coupling algorithms are written from scratch. External tools and credited assets include: \textbf{NVIDIA Warp} (kernel compiler; no prebuilt solvers), \textbf{Blender 4.2 LTS Cycles} (rendering), \textbf{pysplashsurf} (fluid meshing), \textbf{viser} (web viewer), \textbf{trimesh}, \textbf{NumPy}, \textbf{SciPy}, \textbf{FFmpeg}, \textbf{Poly Haven} CC0 HDRIs, and public meshes (\textbf{Stanford Bunny} and Keenan Crane's \textbf{Spot}).
 
