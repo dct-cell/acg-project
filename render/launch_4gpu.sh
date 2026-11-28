@@ -37,10 +37,14 @@ for (( gpu=0; gpu<NUM_GPUS; gpu++ )); do
   if (( START >= END )); then continue; fi
 
   echo "  -> Launching GPU ${gpu}: frames [${START}, ${END})"
+  SKIP_FLAG="--skip-existing"
+  if [[ "${FORCE_OVERWRITE:-0}" == "1" ]]; then
+    SKIP_FLAG=""
+  fi
   CUDA_VISIBLE_DEVICES="${gpu}" "${BLENDER_BIN}" --background \
     --python "${ROOT_DIR}/render/render_frame.py" -- \
     --sim-dir "${SIM_DIR}" --start "${START}" --end "${END}" \
-    --samples "${SAMPLES}" --device CUDA \
+    --samples "${SAMPLES}" --device CUDA ${SKIP_FLAG} \
     > "${SIM_DIR}/render_gpu${gpu}.log" 2>&1 &
   PIDS+=($!)
 done
@@ -57,8 +61,12 @@ if [[ "${FAIL}" -ne 0 ]]; then
   exit 1
 fi
 
-# Compile PNG sequence to high-quality H.264 MP4 (falls back to imageio-ffmpeg if system ffmpeg absent)
-FFMPEG_BIN=$(command -v ffmpeg || uv run python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())")
+# Compile PNG sequence to high-quality H.264 MP4 (avoid `uv run` so pinned server wheels stay untouched)
+PY_BIN="${ROOT_DIR}/.venv/bin/python"
+if [[ ! -x "${PY_BIN}" ]]; then
+  PY_BIN="python3"
+fi
+FFMPEG_BIN=$(command -v ffmpeg || "${PY_BIN}" -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())")
 OUT_MP4="${SIM_DIR}/final_${SAMPLES}spp.mp4"
 
 "${FFMPEG_BIN}" -y -framerate "${FPS}" \

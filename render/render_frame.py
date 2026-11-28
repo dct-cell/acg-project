@@ -23,6 +23,7 @@ import argparse
 import json
 import math
 import sys
+import time
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -47,6 +48,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--mode", choices=["shaded", "particles"], default="shaded")
     parser.add_argument("--whitewater", action="store_true", help="Overlay splash whitewater droplets")
     parser.add_argument("--out-subdir", type=str, default=None, help="Output folder under sim-dir (default: renders or renders_particles)")
+    parser.add_argument("--skip-existing", action="store_true", help="Skip frames whose output PNG already exists")
     parser.add_argument("--save-blend", action="store_true", help="Save a debug .blend file for inspection")
     return parser.parse_args(argv)
 
@@ -125,7 +127,14 @@ def configure_cycles(scene: bpy.types.Scene, device_pref: str, samples: int, res
 
     if chosen == "CPU":
         c.device = "CPU"
-    print(f"[Blender] Cycles active backend: {chosen} | {res_x}x{res_y} @ {samples} spp")
+
+    if hasattr(c, "denoising_use_gpu"):
+        c.denoising_use_gpu = chosen != "CPU"
+    if hasattr(scene.render, "use_persistent_data"):
+        scene.render.use_persistent_data = True
+
+    gpu_denoise = getattr(c, "denoising_use_gpu", False)
+    print(f"[Blender] Cycles active backend: {chosen} | {res_x}x{res_y} @ {samples} spp | GPU denoise: {gpu_denoise}")
     return chosen
 
 
@@ -487,10 +496,30 @@ def setup_camera(manifest: Dict) -> bpy.types.Object:
 
 def create_mesh_object(name: str, verts: np.ndarray, faces: np.ndarray, mat: bpy.types.Material, subdiv: int = 0) -> bpy.types.Object:
     mesh = bpy.data.meshes.new(f"{name}_Mesh")
-    mesh.from_pydata(verts.tolist(), [], faces.tolist())
-    if len(mesh.polygons) > 0:
-        mesh.polygons.foreach_set("use_smooth", [True] * len(mesh.polygons))
-    mesh.update()
+    verts_f32 = np.ascontiguousarray(verts, dtype=np.float32)
+    faces_i32 = np.ascontiguousarray(faces, dtype=np.int32)
+    n_verts = int(verts_f32.shape[0])
+    n_faces = int(faces_i32.shape[0])
+
+    if n_faces > 0 and faces_i32.ndim == 2 and faces_i32.shape[1] == 3:
+        # Fast C-level bulk upload (orders of magnitude faster than from_pydata on 1M-tri fluid meshes)
+        mesh.vertices.add(n_verts)
+        mesh.vertices.foreach_set("co", verts_f32.ravel())
+
+        n_loops = n_faces * 3
+        mesh.loops.add(n_loops)
+        mesh.loops.foreach_set("vertex_index", faces_i32.ravel())
+
+        mesh.polygons.add(n_faces)
+        mesh.polygons.foreach_set("loop_start", np.arange(0, n_loops, 3, dtype=np.int32))
+        mesh.polygons.foreach_set("loop_total", np.full(n_faces, 3, dtype=np.int32))
+        mesh.polygons.foreach_set("use_smooth", np.ones(n_faces, dtype=np.bool_))
+        mesh.update(calc_edges=True)
+    else:
+        mesh.from_pydata(verts_f32.tolist(), [], faces_i32.tolist())
+        if len(mesh.polygons) > 0:
+            mesh.polygons.foreach_set("use_smooth", np.ones(len(mesh.polygons), dtype=np.bool_))
+        mesh.update()
 
     obj = bpy.data.objects.new(name, mesh)
     bpy.context.scene.collection.objects.link(obj)
@@ -517,8 +546,10 @@ def create_instanced_spheres(name: str, points: np.ndarray, radius: float, mat: 
     proto.hide_render = True
     proto.hide_viewport = True
 
+    pts_f32 = np.ascontiguousarray(points, dtype=np.float32)
     mesh = bpy.data.meshes.new(f"{name}_Pts")
-    mesh.from_pydata(points.tolist(), [], [])
+    mesh.vertices.add(int(pts_f32.shape[0]))
+    mesh.vertices.foreach_set("co", pts_f32.ravel())
     mesh.update()
     obj = bpy.data.objects.new(name, mesh)
     bpy.context.scene.collection.objects.link(obj)
@@ -588,6 +619,16 @@ def main() -> None:
     out_dir = sim_dir / out_sub
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    if args.skip_existing:
+        pending = [f for f in frame_ids if not ((out_dir / f"frame_{f:04d}.png").exists() and (out_dir / f"frame_{f:04d}.png").stat().st_size > 0)]
+        skipped = len(frame_ids) - len(pending)
+        if skipped > 0:
+            print(f"[Blender] Skipping {skipped} already-rendered frame(s) in {out_dir}")
+        frame_ids = pending
+        if not frame_ids:
+            print("[Blender] All requested frames already exist; exiting.")
+            return
+
     clear_scene()
     configure_cycles(bpy.context.scene, args.device, samples, res_x, res_y)
     setup_compositor(bpy.context.scene)
@@ -607,16 +648,27 @@ def main() -> None:
     for o in manifest.get("objects", []):
         obj_mats[int(o["obj_id"])] = make_solid_material(o["name"], o["material"], tuple(o["color"]))
 
+    embedded_oids = {int(em["obj_id"]) for em, _, _ in embedded_specs}
+    has_non_embedded_solids = any(
+        o["material"] != "fluid" and int(o["obj_id"]) not in embedded_oids
+        for o in manifest.get("objects", [])
+    )
+
     dynamic_names: List[str] = []
 
     for fidx in frame_ids:
+        out_img = out_dir / f"frame_{fidx:04d}.png"
+        if args.skip_existing and out_img.exists() and out_img.stat().st_size > 0:
+            print(f"[Blender] Skipping existing frame {fidx:04d}")
+            continue
+
+        t_load0 = time.perf_counter()
         clear_dynamic_objects(dynamic_names)
         frame_npz = np.load(sim_dir / "frames" / f"frame_{fidx:04d}.npz")
 
         if args.mode == "particles":
             # Raw particle visualization (for midterm "particles vs photorealistic" comparison!)
             pts = frame_npz["x"]
-            mids = frame_npz["mat_id"]
             oids = frame_npz["obj_id"]
             for o in manifest.get("objects", []):
                 oid = int(o["obj_id"])
@@ -655,29 +707,33 @@ def main() -> None:
                     dynamic_names.append(em["name"])
 
             # 3. Any non-fluid, non-embedded solid objects rendered as fine spheres
-            embedded_oids = {int(em["obj_id"]) for em, _, _ in embedded_specs}
-            pts = frame_npz["x"]
-            mids = frame_npz["mat_id"]
-            oids = frame_npz["obj_id"]
-            for o in manifest.get("objects", []):
-                oid = int(o["obj_id"])
-                if o["material"] == "fluid" or oid in embedded_oids:
-                    continue
-                mask = oids == oid
-                if np.any(mask):
-                    name = f"Solid_{o['name']}"
-                    create_instanced_spheres(name, pts[mask], radius=dx * 0.32, mat=obj_mats[oid])
-                    dynamic_names.append(name)
+            if has_non_embedded_solids:
+                pts = frame_npz["x"]
+                oids = frame_npz["obj_id"]
+                for o in manifest.get("objects", []):
+                    oid = int(o["obj_id"])
+                    if o["material"] == "fluid" or oid in embedded_oids:
+                        continue
+                    mask = oids == oid
+                    if np.any(mask):
+                        name = f"Solid_{o['name']}"
+                        create_instanced_spheres(name, pts[mask], radius=dx * 0.32, mat=obj_mats[oid])
+                        dynamic_names.append(name)
+
+        t_load1 = time.perf_counter()
 
         if args.save_blend and fidx == frame_ids[0]:
             blend_path = sim_dir / "debug_scene.blend"
             bpy.ops.wm.save_as_mainfile(filepath=str(blend_path))
             print(f"[Blender] Saved scene template -> {blend_path}")
 
-        out_img = out_dir / f"frame_{fidx:04d}.png"
         bpy.context.scene.render.filepath = str(out_img)
         bpy.ops.render.render(write_still=True)
-        print(f"[Blender] Rendered frame {fidx:04d} -> {out_img}")
+        t_ren1 = time.perf_counter()
+        print(
+            f"[Blender] Rendered frame {fidx:04d} "
+            f"(load={t_load1 - t_load0:.2f}s, render={t_ren1 - t_load1:.2f}s) -> {out_img}"
+        )
 
 
 if __name__ == "__main__":
