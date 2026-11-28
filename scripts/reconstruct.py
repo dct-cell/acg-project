@@ -54,14 +54,19 @@ def reconstruct_frame(
     nx, ny, nz = manifest["grid_dims"]
     bmin = np.array(dom["bounds_min"], dtype=np.float32)
 
-    # Clamp reconstructed fluid mesh strictly inside tank interior so it never Z-fights glass walls
-    margin = (pad + 0.12) * dx
-    mesh_aabb_min = (bmin + margin).tolist()
-    mesh_aabb_max = [
-        float(bmin[0] + (nx - pad - 0.12) * dx),
-        float(bmin[1] + (ny - pad - 0.12) * dx),
-        float(bmin[2] + (nz - pad - 0.12) * dx),
-    ]
+    # Reconstruct a 100% closed watertight fluid volume first (do NOT clip MC cells
+    # with mesh_aabb_min/max, which slices open the bottom/front walls and breaks
+    # Cycles refraction & Volume Absorption!). Then softly clamp vertices flush to
+    # the tank walls so the mesh stays 100% watertight while fitting cleanly in glass.
+    clamp_min = bmin + pad * dx
+    clamp_max = np.array(
+        [
+            bmin[0] + (nx - pad) * dx,
+            bmin[1] + (ny - pad) * dx,
+            bmin[2] + (nz - pad) * dx,
+        ],
+        dtype=np.float32,
+    )
 
     frame = reader.load_frame(frame_idx)
     fluid_mask = frame["mat_id"] == MAT_FLUID
@@ -95,12 +100,10 @@ def reconstruct_frame(
         mesh_smoothing_iters=int(rec["mesh_smoothing_iters"]),
         mesh_smoothing_weights=True,
         normals_smoothing_iters=int(rec["normals_smoothing_iters"]),
-        mesh_aabb_min=mesh_aabb_min,
-        mesh_aabb_max=mesh_aabb_max,
-        mesh_aabb_clamp_vertices=True,
     )
 
     verts = np.asarray(mesh_with_data.mesh.vertices, dtype=np.float32)
+    verts = np.clip(verts, clamp_min, clamp_max)
     faces = np.asarray(mesh_with_data.mesh.triangles, dtype=np.int32)
     normals = np.asarray(
         mesh_with_data.point_attributes.get("normals", np.zeros_like(verts)),

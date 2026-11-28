@@ -45,6 +45,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--res-scale", type=float, default=1.0, help="Resolution multiplier (e.g. 0.5 for quick test)")
     parser.add_argument("--device", choices=["AUTO", "CUDA", "OPTIX", "METAL", "CPU"], default="AUTO")
     parser.add_argument("--mode", choices=["shaded", "particles"], default="shaded")
+    parser.add_argument("--whitewater", action="store_true", help="Overlay splash whitewater droplets")
     parser.add_argument("--out-subdir", type=str, default=None, help="Output folder under sim-dir (default: renders or renders_particles)")
     parser.add_argument("--save-blend", action="store_true", help="Save a debug .blend file for inspection")
     return parser.parse_args(argv)
@@ -71,28 +72,27 @@ def configure_cycles(scene: bpy.types.Scene, device_pref: str, samples: int, res
     c.denoiser = "OPENIMAGEDENOISE"
     c.denoising_input_passes = "RGB_ALBEDO_NORMAL"
 
-    # Generous bounces for crystal-clear optical glass + water refraction
+    # Generous bounces for crystal-clear optical glass + water refraction;
+    # disable refractive caustics + enable Filter Glossy to prevent firefly flicker in animations
     c.max_bounces = 12
     c.diffuse_bounces = 4
     c.glossy_bounces = 8
     c.transmission_bounces = 12
     c.volume_bounces = 2
     c.transparent_max_bounces = 12
-    c.caustics_reflective = True
-    c.caustics_refractive = True
-    c.sample_clamp_direct = 15.0
-    c.sample_clamp_indirect = 8.0
+    c.caustics_reflective = False
+    c.caustics_refractive = False
+    c.blur_glossy = 1.0
+    c.sample_clamp_direct = 12.0
+    c.sample_clamp_indirect = 6.0
 
     # Blender 4.2 AgX Filmic Color Management
     scene.view_settings.view_transform = "AgX"
     try:
-        scene.view_settings.look = "AgX - Punchy"
+        scene.view_settings.look = "AgX - Medium High Contrast"
     except Exception:
-        try:
-            scene.view_settings.look = "AgX - Medium High Contrast"
-        except Exception:
-            pass
-    scene.view_settings.exposure = -0.18
+        pass
+    scene.view_settings.exposure = 0.0
 
     # GPU Device activation
     chosen = "CPU"
@@ -306,26 +306,34 @@ def build_materials(manifest: Dict) -> Dict[str, bpy.types.Material]:
     nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
     mats["glass"] = mat_glass
 
-    # 4. Crystal physical water (IOR 1.333 + Volume Absorption)
+    # 4. Crystal physical water (IOR 1.333 + Volume Absorption + clean aqua shadow transmission)
     mat_water = bpy.data.materials.new("MatPhysicalWater")
     mat_water.use_nodes = True
     nt = mat_water.node_tree
     nt.nodes.clear()
     out = nt.nodes.new("ShaderNodeOutputMaterial")
+    lp_w = nt.nodes.new("ShaderNodeLightPath")
     bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-    bsdf.inputs["Base Color"].default_value = (0.96, 0.995, 1.0, 1.0)
-    bsdf.inputs["Roughness"].default_value = 0.012
+    bsdf.inputs["Base Color"].default_value = (0.97, 0.995, 1.0, 1.0)
+    bsdf.inputs["Roughness"].default_value = 0.01
     bsdf.inputs["IOR"].default_value = 1.333
     bsdf.inputs["Transmission Weight"].default_value = 1.0
-    bsdf.inputs["Coat Weight"].default_value = 0.2
+    bsdf.inputs["Coat Weight"].default_value = 0.15
     bsdf.inputs["Coat Roughness"].default_value = 0.01
 
-    vol = nt.nodes.new("ShaderNodeVolumeAbsorption")
-    abs_col = ren.get("water_absorption_color", [0.65, 0.93, 0.98])
-    vol.inputs["Color"].default_value = (abs_col[0], abs_col[1], abs_col[2], 1.0)
-    vol.inputs["Density"].default_value = float(ren.get("water_absorption_density", 3.2))
+    transp_w = nt.nodes.new("ShaderNodeBsdfTransparent")
+    transp_w.inputs["Color"].default_value = (0.84, 0.96, 0.99, 1.0)
+    mix_w = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(lp_w.outputs["Is Shadow Ray"], mix_w.inputs["Fac"])
+    nt.links.new(bsdf.outputs["BSDF"], mix_w.inputs[1])
+    nt.links.new(transp_w.outputs["BSDF"], mix_w.inputs[2])
 
-    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    vol = nt.nodes.new("ShaderNodeVolumeAbsorption")
+    abs_col = ren.get("water_absorption_color", [0.48, 0.88, 0.96])
+    vol.inputs["Color"].default_value = (abs_col[0], abs_col[1], abs_col[2], 1.0)
+    vol.inputs["Density"].default_value = float(ren.get("water_absorption_density", 3.6))
+
+    nt.links.new(mix_w.outputs["Shader"], out.inputs["Surface"])
     nt.links.new(vol.outputs["Volume"], out.inputs["Volume"])
     mats["water"] = mat_water
 
@@ -415,10 +423,15 @@ def build_studio_stage(manifest: Dict, mats: Dict[str, bpy.types.Material]) -> N
     iy1 = float(bmin[1] + (ny - pad) * dx)
     iz1 = float(bmin[2] + (nz - pad) * dx)
 
-    gap = 0.0025
+    # Nested-dielectric overlap: inset glass inner walls by 1.2mm relative to the
+    # reconstructed fluid AABB so water cleanly enters the 8mm glass wall with ZERO
+    # intervening air gap (eliminates grazing Total Internal Reflection milkiness).
+    overlap = 0.0012
     wall_t = 0.008
     plinth_h = 0.022
-    floor_z = iz0 - gap - wall_t - plinth_h
+    gx0, gy0, gz0 = ix0 + overlap, iy0 + overlap, iz0 + overlap
+    gx1, gy1, gz1 = ix1 - overlap, iy1 - overlap, min(iz1, iz0 + 0.56)
+    floor_z = gz0 - wall_t - plinth_h
 
     # Large seamless studio floor
     bpy.ops.mesh.primitive_plane_add(size=16.0, location=(0.5 * (ix0 + ix1), 0.5 * (iy0 + iy1), floor_z))
@@ -429,22 +442,20 @@ def build_studio_stage(manifest: Dict, mats: Dict[str, bpy.types.Material]) -> N
     # Sleek metallic display plinth + subtle bright architectural ceramic pool bed directly beneath glass
     add_box_mesh(
         "DisplayPlinth",
-        (ix0 - gap - wall_t - 0.008, iy0 - gap - wall_t - 0.008, floor_z),
-        (ix1 + gap + wall_t + 0.008, iy1 + gap + wall_t + 0.008, iz0 - gap - wall_t),
+        (gx0 - wall_t - 0.008, gy0 - wall_t - 0.008, floor_z),
+        (gx1 + wall_t + 0.008, gy1 + wall_t + 0.008, gz0 - wall_t),
         mats["plinth"],
         bevel=0.003,
     )
     add_box_mesh(
         "PoolCeramicBed",
-        (ix0 - gap, iy0 - gap, iz0 - gap - wall_t - 0.0005),
-        (ix1 + gap, iy1 + gap, iz0 - gap - wall_t + 0.001),
+        (gx0, gy0, gz0 - wall_t - 0.0005),
+        (gx1, gy1, gz0 - wall_t + 0.001),
         mats["pool_bed"],
         bevel=0.0,
     )
 
     if manifest["render"].get("tank_glass", True):
-        gx0, gy0, gz0 = ix0 - gap, iy0 - gap, iz0 - gap
-        gx1, gy1, gz1 = ix1 + gap, iy1 + gap, min(iz1, iz0 + 0.56)
         # Bottom glass slab + 4 thin side panes (open top)
         add_box_mesh("GlassBottom", (gx0 - wall_t, gy0 - wall_t, gz0 - wall_t), (gx1 + wall_t, gy1 + wall_t, gz0), mats["glass"], bevel=0.001)
         add_box_mesh("GlassLeft", (gx0 - wall_t, gy0 - wall_t, gz0), (gx0, gy1 + wall_t, gz1), mats["glass"], bevel=0.001)
@@ -549,6 +560,9 @@ def clear_dynamic_objects(dynamic_names: List[str]) -> None:
             bpy.data.objects.remove(proto, do_unlink=True)
             if data and data.users == 0:
                 bpy.data.meshes.remove(data)
+        ng = bpy.data.node_groups.get(f"{name}_GN")
+        if ng is not None:
+            bpy.data.node_groups.remove(ng, do_unlink=True)
     dynamic_names.clear()
 
 
@@ -624,18 +638,20 @@ def main() -> None:
                     create_mesh_object("WaterSurface", f_verts, f_faces, mats["water"], subdiv=0)
                     dynamic_names.append("WaterSurface")
 
-                ww_pos = recon["whitewater_pos"]
-                if len(ww_pos) > 0:
-                    stride = max(1, len(ww_pos) // 3500)
-                    create_instanced_spheres("WhitewaterSpray", ww_pos[::stride], radius=dx * 0.22, mat=mats["whitewater"])
-                    dynamic_names.append("WhitewaterSpray")
+                if args.whitewater:
+                    ww_pos = recon["whitewater_pos"]
+                    if len(ww_pos) > 0:
+                        stride = max(1, len(ww_pos) // 3500)
+                        create_instanced_spheres("WhitewaterSpray", ww_pos[::stride], radius=dx * 0.12, mat=mats["whitewater"])
+                        dynamic_names.append("WhitewaterSpray")
 
-            # 2. High-resolution embedded surface meshes (jelly bunny / spot)
+            # 2. High-resolution embedded surface meshes (only subdivide coarse meshes < 20k faces)
             for em, faces, mat in embedded_specs:
                 key = f"mesh_{em['name']}_verts"
                 if key in frame_npz:
                     verts = frame_npz[key]
-                    create_mesh_object(em["name"], verts, faces, mat, subdiv=1)
+                    subdiv_level = 1 if len(faces) < 20_000 else 0
+                    create_mesh_object(em["name"], verts, faces, mat, subdiv=subdiv_level)
                     dynamic_names.append(em["name"])
 
             # 3. Any non-fluid, non-embedded solid objects rendered as fine spheres
