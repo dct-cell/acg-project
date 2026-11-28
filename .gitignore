@@ -1,0 +1,37 @@
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Simulation caches & rendered media (heavy binary outputs)
+outputs/
+*.mp4
+*.mkv
+*.exr
+*.png
+!report/**/figs/*.png
+!docs/**/*.png
+
+# Large downloaded external assets (re-fetch via scripts/download_assets.sh)
+assets/meshes/*.obj
+assets/hdri/*.hdr
+assets/hdri/*.exr
+*.blend1
+
+# LaTeX build artifacts
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.synctex.gz
+*.toc
+
+# macOS / IDE
+.DS_Store
+.vscode/
+.idea/

@@ -1,0 +1,28 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "sparsempm"
+version = "0.1.0"
+description = "GPU-Accelerated Sparse Multi-Material MLS-MPM Physics Simulation & Photorealistic Cycles Rendering Framework"
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "warp-lang>=1.10.0",
+    "pysplashsurf>=0.14.0",
+    "numpy>=1.26.0",
+    "scipy>=1.13.0",
+    "pyyaml>=6.0.1",
+    "trimesh>=4.4.0",
+    "viser>=0.2.0",
+    "matplotlib>=3.9.0",
+    "imageio[ffmpeg]>=2.34.0",
+    "tqdm>=4.66.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sparsempm"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
